@@ -53,6 +53,10 @@ startup
     }
 
     settings.Add("SplitPuzzle", false, "Split on Puzzle Finish Local Only");
+
+    // --- Ending splits ---
+    settings.Add("BigGoodbye", true, "(BigGoodbye) Split on Screen Full White");
+    settings.Add("BigGame", true, "(BigGame) Split on Teleport to White Room");
 }
 
 init
@@ -64,11 +68,16 @@ init
     vars.Instance.Watch<int>("EntryMode", "MainMenuManager", "0x0", "0xB8", "0x8"); // entryMode
     vars.Instance.Watch<int>("ConnState", "Mirror:Mirror:NetworkClient", "connectState");
     vars.Instance.Watch<bool>("ServerActive", "Mirror:Mirror:NetworkServer", "<active>k__BackingField");
-    vars.Instance.Watch<bool>("EndFlag", "MainMenuManager", "congratsMenu", "continueButton", "0x10", "0x20", "0x46");
     vars.Instance.Watch<IntPtr>("allPlayers", "PlayerCharacter", "allPlayerCharacters", "_items");
     vars.Instance.Watch<int>("PlayerCount", "PlayerCharacter", "allPlayerCharacters", "_size");
     vars.Instance.Watch<IntPtr>("PropHomes", "PropHome", "allPropHomes", "_items");
     vars.Instance.Watch<int>("PropHomeCount", "PropHome", "allPropHomes", "_size");
+
+    // ===== Ending (BigGoodbye / BigGame) =====
+    // EndingFadeBlind.Instance is a static field, so "Instance" must be in the path
+    vars.Instance.Watch<float>("ImageAlpha", "EndingFadeBlind", "Instance", "fadeImage", "m_Color+0xC");
+    vars.Instance.Watch<IntPtr>("allPoints", "TeleportPoint", "allPoints", "_items");
+    vars.Instance.Watch<int>("allPointsCount", "TeleportPoint", "allPoints", "_size");
 
     vars.PrevChecked = new bool[13];
     vars.SelectedCount = 1;
@@ -93,6 +102,41 @@ init
         IntPtr components = game.ReadPointer(gameObject + 0x20);
         if (components == IntPtr.Zero) return IntPtr.Zero;
         return game.ReadPointer(components + 0x8);
+    });
+
+    // ===== native component -> managed object =====
+    vars.NativeGetManaged = (Func<IntPtr, IntPtr>)((nativePtr) =>
+    {
+        if (nativePtr == IntPtr.Zero) return IntPtr.Zero;
+
+        IntPtr managedPtr = game.ReadPointer(nativePtr + 0x18);
+        if (managedPtr == IntPtr.Zero) return IntPtr.Zero;
+
+        IntPtr managed = game.ReadPointer(managedPtr);
+        if (managed == IntPtr.Zero) return IntPtr.Zero;
+
+        return managed;
+    });
+
+    // ===== managed object -> Nth component (native) on the same GameObject =====
+    vars.GetComponentByIndex = (Func<IntPtr, int, IntPtr>)((managedObj, index) =>
+    {
+        if (managedObj == IntPtr.Zero) return IntPtr.Zero;
+
+        IntPtr nativePtr = game.ReadPointer(managedObj + 0x10);
+        if (nativePtr == IntPtr.Zero) return IntPtr.Zero;
+
+        IntPtr gameObject = game.ReadPointer(nativePtr + 0x20);
+        if (gameObject == IntPtr.Zero) return IntPtr.Zero;
+
+        IntPtr componentArray = game.ReadPointer(gameObject + 0x20);
+        if (componentArray == IntPtr.Zero) return IntPtr.Zero;
+
+        int arraySize = game.ReadValue<int>(gameObject + 0x30);
+        if (index < 0 || index >= arraySize) return IntPtr.Zero;
+
+        IntPtr componentEntry = game.ReadPointer(componentArray + 0x8 + index * 0x10);
+        return componentEntry;
     });
 
     // ===== quaternion helpers =====
@@ -257,6 +301,9 @@ init
     vars.OffPlayerId = vars.OffCurrentPeckContext + GetOff("PeckContext", "playerIdentity") - 0x10; // 0x38
     vars.OffIsLocal = GetOff("Mirror:Mirror:NetworkIdentity", "<isLocalPlayer>k__BackingField");
 
+    // BigGame: VoidRoomTeleporter (PeckEffectTeleporter) -> systemReference -> compressedState
+    vars.OffSystemReference = GetOff("PeckEffectTeleporter", "systemReference"); // 0x20
+
     // ===== Ready-check offsets (all players not pending) =====
     vars.OffPlayerNetworking = GetOff("PlayerCharacter", "playerNetworking");
     vars.OffIsPending = GetOff("PlayerNetworking", "isPending");
@@ -269,12 +316,69 @@ init
     vars.IsPaused = false;
     vars.NotReadySincePause = false;
     vars.Ending = false;
+
+    // BigGame state
+    vars.VoidState = 0;
+    vars.VoidSeen = false;
+    vars.VoidShouldSplit = false;
 }
 
 update
 {
     vars.Uhara.Update();
-    
+
+    // ===== BigGame: VoidRoomTeleporter compressedState 0 -> 1 =====
+    // Runs before the early return below, so it is never skipped.
+    if ((bool)settings["BigGame"])
+    {
+        bool voidFound = false;
+        int voidState = 0;
+
+        if ((IntPtr)current.allPoints != IntPtr.Zero)
+        {
+            int offSysRef = (int)vars.OffSystemReference;
+            int offCompressed = (int)vars.OffCompressed;
+
+            for (int i = 0; i < current.allPointsCount; i++)
+            {
+                IntPtr entryAddr = (IntPtr)(current.allPoints + 0x20 + i * 0x8);
+                IntPtr pointPtr = game.ReadPointer(entryAddr);
+                if (pointPtr == IntPtr.Zero) continue;
+
+                if ((string)vars.GetObjectName(pointPtr) != "VoidRoomTeleporter") continue;
+
+                IntPtr teleporter = (IntPtr)vars.GetComponentByIndex(pointPtr, 1);
+                IntPtr managed = (IntPtr)vars.NativeGetManaged(teleporter);
+                if (managed == IntPtr.Zero) break;
+
+                IntPtr systemReference = game.ReadPointer((IntPtr)((long)managed + offSysRef));
+                if (systemReference == IntPtr.Zero) break;
+
+                voidState = (int)game.ReadValue<sbyte>((IntPtr)((long)systemReference + offCompressed));
+                voidFound = true;
+                break;
+            }
+        }
+
+        if (voidFound)
+        {
+            // First frame after the object appears only records the value, so a
+            // state that is already 1 at load time won't trigger a false split.
+            if ((bool)vars.VoidSeen && (int)vars.VoidState == 0 && voidState == 1)
+            {
+                print("BigGame: compressedState 0 -> 1");
+                vars.VoidShouldSplit = true;
+            }
+            vars.VoidState = voidState;
+            vars.VoidSeen = true;
+        }
+        else
+        {
+            vars.VoidSeen = false;
+            vars.VoidState = 0;
+        }
+    }
+
     for (int i = 0; i < current.PropHomeCount; i++)
     {
         IntPtr entryAddr = current.PropHomes + 0x20 + i * 0x8;
@@ -455,10 +559,25 @@ start
 
 split
 {
-    // step 1: the ending popup (continue button) just appeared -> start waiting
-    if (!old.EndFlag && current.EndFlag)
+    // ===== Ending splits (checked first so the gourd early-returns can't block them) =====
+    if (settings["BigGoodbye"] && old.ImageAlpha < 1.0f && current.ImageAlpha >= 1.0f)
     {
-        print("EndFlag Split");
+        print("BigGoodbye split");
+        return true;
+    }
+
+    if (settings["BigGame"] && vars.VoidShouldSplit)
+    {
+        vars.VoidShouldSplit = false;
+        print("BigGame split");
+        return true;
+    }
+
+    // ===== Gourd / puzzle splits =====
+    if (settings["SplitPuzzle"] && vars.PuzzleShouldSplit)
+    {
+        vars.PuzzleShouldSplit = false;
+        print("Puzzle Finish Split triggered");
         return true;
     }
 
@@ -489,13 +608,6 @@ split
         }
     }
 
-    if (settings["SplitPuzzle"] && vars.PuzzleShouldSplit)
-    {
-        vars.PuzzleShouldSplit = false;
-        print("Puzzle Finish Split triggered");
-        return true;
-    }
-
     return false;
 }
 
@@ -514,4 +626,9 @@ onReset
     vars.IsPaused = false;
     vars.Ending = false;
     vars.NotReadySincePause = false;
+
+    // BigGame
+    vars.VoidState = 0;
+    vars.VoidSeen = false;
+    vars.VoidShouldSplit = false;
 }
