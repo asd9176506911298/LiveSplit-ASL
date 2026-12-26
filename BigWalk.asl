@@ -55,7 +55,7 @@ startup
     settings.Add("SplitPuzzle", false, "Split on Puzzle Finish Local Only");
 
     // --- Ending splits ---
-    settings.Add("BigGoodbye", true, "(BigGoodbye) Split on Screen Full White");
+    settings.Add("ContinueSplit", true, "Split on Continue Button Popup");
     settings.Add("BigGame", true, "(BigGame) Split on Teleport to White Room");
 }
 
@@ -68,14 +68,13 @@ init
     vars.Instance.Watch<int>("EntryMode", "MainMenuManager", "0x0", "0xB8", "0x8"); // entryMode
     vars.Instance.Watch<int>("ConnState", "Mirror:Mirror:NetworkClient", "connectState");
     vars.Instance.Watch<bool>("ServerActive", "Mirror:Mirror:NetworkServer", "<active>k__BackingField");
+    vars.Instance.Watch<bool>("EndFlag", "MainMenuManager", "congratsMenu", "continueButton", "0x10", "0x20", "0x46");
     vars.Instance.Watch<IntPtr>("allPlayers", "PlayerCharacter", "allPlayerCharacters", "_items");
     vars.Instance.Watch<int>("PlayerCount", "PlayerCharacter", "allPlayerCharacters", "_size");
     vars.Instance.Watch<IntPtr>("PropHomes", "PropHome", "allPropHomes", "_items");
     vars.Instance.Watch<int>("PropHomeCount", "PropHome", "allPropHomes", "_size");
 
-    // ===== Ending (BigGoodbye / BigGame) =====
-    // EndingFadeBlind.Instance is a static field, so "Instance" must be in the path
-    vars.Instance.Watch<float>("ImageAlpha", "EndingFadeBlind", "Instance", "fadeImage", "m_Color+0xC");
+    // ===== Ending (BigGame) =====
     vars.Instance.Watch<IntPtr>("allPoints", "TeleportPoint", "allPoints", "_items");
     vars.Instance.Watch<int>("allPointsCount", "TeleportPoint", "allPoints", "_size");
 
@@ -560,9 +559,9 @@ start
 split
 {
     // ===== Ending splits (checked first so the gourd early-returns can't block them) =====
-    if (settings["BigGoodbye"] && old.ImageAlpha < 1.0f && current.ImageAlpha >= 1.0f)
+    if (settings["ContinueSplit"] && !old.EndFlag && current.EndFlag)
     {
-        print("BigGoodbye split");
+        print("ContinueSplit");
         return true;
     }
 
