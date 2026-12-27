@@ -153,6 +153,12 @@ split
         && ((HashSet<string>)vars.SplitDone).Add(s);
 }
 
+reset
+{
+    // activeScene 切換到 TitleScene 時重置
+    return current.activeScene != old.activeScene && current.activeScene == "TitleScene";
+}
+
 onReset
 {
     ((HashSet<string>)vars.SplitDone).Clear();
