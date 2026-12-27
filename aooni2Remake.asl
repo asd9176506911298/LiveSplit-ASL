@@ -178,6 +178,7 @@ startup
 init
 {
     vars.Instance = vars.Uhara.CreateTool("Unity", "IL2CPP", "Instance");
+    vars.Utils = vars.Uhara.CreateTool("Unity", "Utils");
 
     var ptr = vars.Instance.Get("GameScene", "Instance", "<CurrentMap>k__BackingField",
                                 "<MapData>k__BackingField", "0x20", "0x14");
@@ -188,8 +189,15 @@ update
 {
     vars.Uhara.Update();
 
+    current.activeScene = vars.Utils.GetActiveSceneName() ?? current.activeScene;
+
     if (current.CurrentSceneName != old.CurrentSceneName)
         print(vars.toName(old.CurrentSceneName) + " → " + vars.toName(current.CurrentSceneName));
+
+    if (current.activeScene != old.activeScene)
+    {
+        print(old.activeScene + " - > " + current.activeScene);
+    }
 }
 
 start
@@ -208,6 +216,12 @@ split
     // 有勾選，且 Add 成功（代表之前沒分過）才分段
     return settings.ContainsKey(s) && settings[s]
         && ((HashSet<string>)vars.SplitDone).Add(s);
+}
+
+reset
+{
+    // 任何場景切換到 TitleScene 時重置
+    return current.activeScene != old.activeScene && current.activeScene == "TitleScene";
 }
 
 onReset
