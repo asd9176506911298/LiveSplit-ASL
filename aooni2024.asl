@@ -92,7 +92,8 @@ startup
     mystery.Add("d01");
     foreach (var m in mystery)
         names[m] = m;
-
+    
+    vars.MysteryRooms = new HashSet<string>(mystery);
     vars.SceneNames = names;
 
     // 編號：依上面 names 的順序（插入順序）從 001 開始。
@@ -114,6 +115,8 @@ startup
 
     vars.toName = (Func<string, string>)(asset =>
         asset != null && labels.ContainsKey(asset) ? labels[asset] : asset);
+
+    vars.blueStart = false;
 }
 
 init
@@ -164,11 +167,24 @@ start
     if (current.CurrentSceneName != old.CurrentSceneName && current.CurrentSceneName == "Opening")
         return true;
 
-    // Unity 的 activeScene 切換到 RogueGameScene
-    if (old.activeScene == "LoadingScene" && current.activeScene == "RogueGameScene")
+    // 藍鬼模式（RogueGameScene）：CurrentSceneName 切換並進入任一謎之房間才觸發
+    if (!vars.blueStart
+        && current.activeScene == "RogueGameScene"
+        && current.CurrentSceneName != null
+        && current.CurrentSceneName != old.CurrentSceneName
+        && ((HashSet<string>)vars.MysteryRooms).Contains(current.CurrentSceneName))
         return true;
+}
 
-    return false;
+onStart
+{
+    if (current.activeScene == "RogueGameScene"
+        && current.CurrentSceneName != null
+        && ((HashSet<string>)vars.MysteryRooms).Contains(current.CurrentSceneName))
+    {
+        vars.blueStart = true;
+        print("Blue Start (" + current.CurrentSceneName + ")");
+    }
 }
 
 split
@@ -185,10 +201,11 @@ split
 reset
 {
     // activeScene 切換到 TitleScene 時重置
-    return current.activeScene != old.activeScene && current.activeScene == "TitleScene";
+    return current.activeScene != old.activeScene && (current.activeScene == "TitleScene" || current.activeScene == "RogueTitleMenuScene");
 }
 
 onReset
 {
     ((HashSet<string>)vars.SplitDone).Clear();
+    vars.blueStart = false;
 }
