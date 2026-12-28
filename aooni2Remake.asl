@@ -166,13 +166,25 @@ startup
 
     var names = (Dictionary<string, string>)vars.SceneNames;
 
+    // 編號：依上面 SceneNames 的順序（插入順序）從 001 開始。
+    // 設定畫面與 Room 變數都用同一個字串，例如「002 地下牢_独房」。
+    // 地圖網站右邊的 "ASL Name" 也是這個字串 (maps/<game>/asl.json，用 build_asl_json.py 產生)。
+    // ※ 在中間新增房間會讓後面的編號全部往後移，要重新產生 asl.json。
+    var labels = new Dictionary<string, string>();
+    int no = 0;
     foreach (var kv in names)
-        settings.Add(kv.Key, false, kv.Value);
+    {
+        no++;
+        labels[kv.Key] = no.ToString("000") + " " + kv.Value;
+        settings.Add(kv.Key, false, labels[kv.Key]);
+    }
+    vars.SceneLabels = labels;
+    vars.lastRoom = "\u0000";   // 一定不等於任何場景名稱（含 null），讓第一次一定會設定
 
     vars.SplitDone = new HashSet<string>();
 
     vars.toName = (Func<string, string>)(asset =>
-        asset != null && names.ContainsKey(asset) ? names[asset] : asset);
+        asset != null && labels.ContainsKey(asset) ? labels[asset] : asset);
 }
 
 init
@@ -198,6 +210,22 @@ update
     {
         print(old.activeScene + " - > " + current.activeScene);
     }
+
+    // 目前房間 → LiveSplit 自訂變數 "Room" (例: 「002 地下牢_独房」)。
+    // 顯示：Layout 加 Text 元件，勾 Custom Variable，變數名稱填 Room。
+    string scene = current.CurrentSceneName;
+    if (scene != vars.lastRoom)
+    {
+        vars.lastRoom = scene;
+        try { timer.Run.Metadata.SetCustomVariable("Room", scene == null ? "" : vars.toName(scene)); }
+        catch (Exception ex) { print("[aooni2] SetCustomVariable failed: " + ex.Message); }
+    }
+}
+
+exit
+{
+    vars.lastRoom = "\u0000";
+    try { timer.Run.Metadata.SetCustomVariable("Room", ""); } catch (Exception) { }
 }
 
 start
