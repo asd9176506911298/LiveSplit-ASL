@@ -249,7 +249,10 @@ split
 reset
 {
     // 任何場景切換到 TitleScene 時重置
-    return current.activeScene != old.activeScene && current.activeScene == "TitleScene";
+    if (current.activeScene != old.activeScene && (current.activeScene == "TitleScene" || current.activeScene == "SeasideSchoolTitleMenuScene"))
+    {
+        return true;
+    }
 }
 
 onReset
